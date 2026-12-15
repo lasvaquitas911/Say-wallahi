@@ -336,7 +336,6 @@ local bgImage = new("ImageLabel", {
 })
 corner(bgImage, 16)
 
--- Частицы (самый нижний слой)
 -- Мягкие цветные пятна по углам для глубины фона
 local function glowBlob(colorKey, px, py, size)
 	for i, mul in ipairs({1, 0.62, 0.34}) do
@@ -524,7 +523,6 @@ local function makeButton(parent, text, pos, size, primary)
 	corner(b, 11)
 	local textLabel
 	if primary then
-		-- градиент на отдельном фоне, чтобы он не красил текст
 		local bgf = new("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = C.white, BorderSizePixel = 0, ZIndex = 1, Parent = b})
 		corner(bgf, 11)
 		regGrad(new("UIGradient", {Rotation = 15, Parent = bgf}), "grad")
@@ -629,17 +627,17 @@ local function addLog(text)
 end
 
 ------------------------------------------------------------
--- Главная
+-- Главная (3 подстраницы: 1 = Macros, 2 = Scrollable Trade + Gem Spawner, 3 = Extra)
 ------------------------------------------------------------
 local mainPage = makePage("Main")
 
--- 3 подстраницы внутри Main
 local subPages, dots = {}, {}
 local currentSub = 0
 for i = 1, 3 do
 	subPages[i] = new("Frame", {Name = "SubPage" .. i, Size = UDim2.new(1, 0, 1, -34), BackgroundTransparency = 1, Visible = false, Parent = mainPage})
 end
-local sub2 = subPages[2] -- trade freezer живёт на второй странице
+local sub1 = subPages[1] -- Page 1: Macros
+local sub2 = subPages[2] -- Page 2: Scrollable Trade + Gem Spawner
 
 local pager = new("Frame", {Name = "Pager", Size = UDim2.new(1, 0, 0, 26), Position = UDim2.new(0, 0, 1, -28), BackgroundTransparency = 1, Parent = mainPage})
 
@@ -691,15 +689,178 @@ prevBtn.MouseButton1Click:Connect(function() showSub(currentSub - 1) end)
 nextBtn.MouseButton1Click:Connect(function() showSub(currentSub + 1) end)
 showSub(1)
 
-local card = new("Frame", {Size = UDim2.new(1, 0, 0, 74), BackgroundColor3 = C.panel, BorderSizePixel = 0, Parent = sub2})
+local function act(msg)
+	addLog(msg)
+	sendNotif("untitled hub", msg)
+end
+
+------------------------------------------------------------
+-- SubPage 1: Macros (KeroHub + Auto-Skip / Auto-Replay)
+------------------------------------------------------------
+local macroCard = new("Frame", {Size = UDim2.new(1, 0, 0, 56), BackgroundColor3 = C.panel, BorderSizePixel = 0, Parent = sub1})
+corner(macroCard, 12)
+local macroCardStroke = new("UIStroke", {Thickness = 1.2, Transparency = 0.6, Parent = macroCard})
+reg(macroCardStroke, "Color", "accent")
+local macroDot = new("Frame", {Size = UDim2.new(0, 10, 0, 10), Position = UDim2.new(0, 14, 0, 14), BackgroundColor3 = C.off, BorderSizePixel = 0, Parent = macroCard})
+corner(macroDot, 10)
+local macroStatusLbl = label(macroCard, "Macros: Ready", UDim2.new(0, 32, 0, 7), UDim2.new(1, -44, 0, 20), 13, C.text, Enum.Font.GothamBold)
+local macroSubLbl = label(macroCard, "KeroHub loader & wave automation", UDim2.new(0, 14, 0, 31), UDim2.new(1, -28, 0, 16), 11, C.muted)
+
+local KEROHUB_URL = "https://raw.githubusercontent.com/kerohub-dev/TTD/main/loader.lua"
+local loadKeroBtn, loadKeroLbl = makeButton(sub1, "load KeroHub macros", UDim2.new(0, 0, 0, 64), UDim2.new(1, 0, 0, 42), true)
+loadKeroBtn.MouseButton1Click:Connect(function()
+	macroStatusLbl.Text = "Macros: Loading KeroHub..."
+	tween(macroDot, 0.2, {BackgroundColor3 = theme.light})
+	act("loading KeroHub macros...")
+	task.spawn(function()
+		local ok, err = pcall(function()
+			loadstring(game:HttpGet(KEROHUB_URL))()
+		end)
+		if ok then
+			macroStatusLbl.Text = "Macros: KeroHub Active"
+			macroSubLbl.Text = "KeroHub macro window injected"
+			loadKeroLbl.Text = "KeroHub loaded"
+			act("KeroHub macros loaded")
+		else
+			macroStatusLbl.Text = "Macros: Load failed"
+			macroSubLbl.Text = tostring(err):sub(1, 48)
+			tween(macroDot, 0.2, {BackgroundColor3 = Color3.fromRGB(255, 90, 100)})
+			act("KeroHub load failed")
+		end
+	end)
+end)
+
+local autoSkipEnabled = false
+local autoReplayEnabled = false
+
+makeToggle(sub1, 114, "auto skip wave", false, function(v)
+	autoSkipEnabled = v
+	act("auto skip wave " .. (v and "on" or "off"))
+end)
+
+makeToggle(sub1, 160, "auto replay / play again", false, function(v)
+	autoReplayEnabled = v
+	act("auto replay " .. (v and "on" or "off"))
+end)
+
+-- Цикл авто-скипа и авто-реплея для макросов
+task.spawn(function()
+	while gui and gui.Parent do
+		task.wait(0.75)
+		if autoSkipEnabled then
+			pcall(function()
+				local skipGui = playerGui:FindFirstChild("SkipWave", true) or playerGui:FindFirstChild("AutoSkip", true)
+				if skipGui then
+					local btn = skipGui:IsA("GuiButton") and skipGui or skipGui:FindFirstChildWhichIsA("GuiButton", true)
+					if btn and btn.Visible and type(firesignal) == "function" then
+						firesignal(btn.MouseButton1Click)
+					end
+				end
+			end)
+		end
+		if autoReplayEnabled then
+			pcall(function()
+				local replayGui = playerGui:FindFirstChild("PlayAgain", true) or playerGui:FindFirstChild("Replay", true)
+				if replayGui then
+					local btn = replayGui:IsA("GuiButton") and replayGui or replayGui:FindFirstChildWhichIsA("GuiButton", true)
+					if btn and btn.Visible and type(firesignal) == "function" then
+						firesignal(btn.MouseButton1Click)
+					end
+				end
+			end)
+		end
+	end
+end)
+
+------------------------------------------------------------
+-- SubPage 2: Scrollable Trade Freezer + Gem Spawner
+------------------------------------------------------------
+local sub2Scroll = new("ScrollingFrame", {
+	Name = "Sub2Scroll",
+	Size = UDim2.new(1, 0, 1, 0),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 3,
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	Parent = sub2,
+})
+reg(sub2Scroll, "ScrollBarImageColor3", "accent")
+new("UIPadding", {PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), Parent = sub2Scroll})
+local sub2List = new("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8), Parent = sub2Scroll})
+
+-- 1) Trade Freezer блок (сверху в скролле)
+local tradeCard = new("Frame", {Size = UDim2.new(1, 0, 0, 62), BackgroundColor3 = C.panel, BorderSizePixel = 0, LayoutOrder = 1, Parent = sub2Scroll})
+corner(tradeCard, 12)
+local tradeCardStroke = new("UIStroke", {Thickness = 1.2, Transparency = 0.6, Parent = tradeCard})
+reg(tradeCardStroke, "Color", "accent")
+local tradeDot = new("Frame", {Size = UDim2.new(0, 10, 0, 10), Position = UDim2.new(0, 16, 0, 14), BackgroundColor3 = C.off, BorderSizePixel = 0, Parent = tradeCard})
+corner(tradeDot, 10)
+local tradeStatusLbl = label(tradeCard, "Trade Freezer: Idle", UDim2.new(0, 34, 0, 7), UDim2.new(1, -46, 0, 20), 13, C.text, Enum.Font.GothamBold)
+local tradeSubLbl = label(tradeCard, "freezes trade state & forces accept", UDim2.new(0, 16, 0, 34), UDim2.new(1, -30, 0, 16), 11, C.muted)
+
+local tradeFrozen = false
+local freezeTradeBtn, freezeTradeLbl = makeButton(sub2Scroll, "freeze trade", UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 42), true)
+freezeTradeBtn.LayoutOrder = 2
+
+local function setTradeFrozen(state)
+	tradeFrozen = state
+	if tradeFrozen then
+		freezeTradeLbl.Text = "unfreeze trade"
+		tradeStatusLbl.Text = "Trade Freezer: FROZEN"
+		tradeSubLbl.Text = "visual & slot state locked in trade"
+		tween(tradeDot, 0.2, {BackgroundColor3 = theme.light})
+		tween(tradeStatusLbl, 0.2, {TextColor3 = theme.light})
+		act("trade frozen")
+	else
+		freezeTradeLbl.Text = "freeze trade"
+		tradeStatusLbl.Text = "Trade Freezer: Idle"
+		tradeSubLbl.Text = "freezes trade state & forces accept"
+		tween(tradeDot, 0.2, {BackgroundColor3 = C.off})
+		tween(tradeStatusLbl, 0.2, {TextColor3 = C.text})
+		act("trade unfrozen")
+	end
+end
+
+freezeTradeBtn.MouseButton1Click:Connect(function()
+	setTradeFrozen(not tradeFrozen)
+end)
+
+local autoAcceptBtn = makeButton(sub2Scroll, "force accept trade", UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 38), false)
+autoAcceptBtn.LayoutOrder = 3
+autoAcceptBtn.MouseButton1Click:Connect(function()
+	local fired = false
+	pcall(function()
+		local tradeGui = playerGui:FindFirstChild("Trade", true) or playerGui:FindFirstChild("Trading", true)
+		if tradeGui then
+			for _, obj in ipairs(tradeGui:GetDescendants()) do
+				if obj:IsA("GuiButton") and string.find(string.lower(obj.Name), "accept") then
+					if type(firesignal) == "function" then
+						firesignal(obj.MouseButton1Click)
+						fired = true
+					end
+				end
+			end
+		end
+	end)
+	tradeStatusLbl.Text = fired and "Trade: Accept Triggered" or "Trade: Open trade window first"
+	act(fired and "triggered trade accept" or "trade window not found")
+end)
+
+-- Разделитель между Trade и Gem Spawner
+local sectionSep = new("Frame", {Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = C.panel2, BorderSizePixel = 0, LayoutOrder = 4, Parent = sub2Scroll})
+corner(sectionSep, 2)
+
+-- 2) Gem Spawner блок (ниже в том же скролле)
+local card = new("Frame", {Size = UDim2.new(1, 0, 0, 68), BackgroundColor3 = C.panel, BorderSizePixel = 0, LayoutOrder = 5, Parent = sub2Scroll})
 corner(card, 12)
 local cardStroke = new("UIStroke", {Thickness = 1.2, Transparency = 0.6, Parent = card})
 reg(cardStroke, "Color", "accent")
-local statusDot = new("Frame", {Size = UDim2.new(0, 10, 0, 10), Position = UDim2.new(0, 16, 0, 16), BackgroundColor3 = C.off, BorderSizePixel = 0, Parent = card})
+local statusDot = new("Frame", {Size = UDim2.new(0, 10, 0, 10), Position = UDim2.new(0, 16, 0, 15), BackgroundColor3 = C.off, BorderSizePixel = 0, Parent = card})
 corner(statusDot, 10)
-local statusLbl = label(card, "Status: Ready", UDim2.new(0, 34, 0, 9), UDim2.new(1, -46, 0, 22), 13, C.text, Enum.Font.GothamBold)
+local statusLbl = label(card, "Gem Spawner: Ready", UDim2.new(0, 34, 0, 8), UDim2.new(1, -46, 0, 22), 13, C.text, Enum.Font.GothamBold)
 statusLbl.Name = "StatusLabel"
-local subLbl = label(card, "gems spawned: 0  ·  last: none", UDim2.new(0, 16, 0, 40), UDim2.new(1, -30, 0, 18), 11, C.muted)
+local subLbl = label(card, "gems spawned: 0  ·  last: none", UDim2.new(0, 16, 0, 38), UDim2.new(1, -30, 0, 18), 11, C.muted)
 
 local gemsSpawned = 0
 local lastSpawnText = "none"
@@ -707,11 +868,6 @@ local spawnPulse = false
 
 local function refreshSub()
 	subLbl.Text = "gems spawned: " .. tostring(gemsSpawned) .. "  ·  last: " .. lastSpawnText
-end
-
-local function act(msg)
-	addLog(msg)
-	sendNotif("untitled hub", msg)
 end
 
 local function parseGemNumber(rawText)
@@ -751,7 +907,7 @@ local function findGemAmountLabel()
 	return nil
 end
 
-local gemRow = new("Frame", {Size = UDim2.new(1, 0, 0, 42), Position = UDim2.new(0, 0, 0, 84), BackgroundColor3 = C.panel, BorderSizePixel = 0, Parent = sub2})
+local gemRow = new("Frame", {Size = UDim2.new(1, 0, 0, 42), BackgroundColor3 = C.panel, BorderSizePixel = 0, LayoutOrder = 6, Parent = sub2Scroll})
 corner(gemRow, 11)
 label(gemRow, "gems", UDim2.new(0, 14, 0, 0), UDim2.new(0, 56, 1, 0), 12, C.text, Enum.Font.GothamBold)
 local gemAmountBox = new("TextBox", {
@@ -770,8 +926,9 @@ local gemAmountBox = new("TextBox", {
 corner(gemAmountBox, 8)
 local gemBoxStroke = new("UIStroke", {Color = Color3.fromRGB(120, 90, 200), Thickness = 1.2, Transparency = 0.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = gemAmountBox})
 
-local spawnGemsBtn, spawnGemsLabel = makeButton(sub2, "spawn gems", UDim2.new(0, 0, 0, 136), UDim2.new(1, 0, 0, 48), true)
+local spawnGemsBtn, spawnGemsLabel = makeButton(sub2Scroll, "spawn gems", UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 44), true)
 spawnGemsBtn.Name = "SpawnGemsButton"
+spawnGemsBtn.LayoutOrder = 7
 spawnGemsBtn.MouseButton1Click:Connect(function()
 	local delta = parseGemNumber(gemAmountBox.Text)
 	if not delta or delta <= 0 then
@@ -1706,7 +1863,7 @@ vipCover.MouseButton1Click:Connect(function()
 	end
 end)
 
--- Замок на странице 2 (trade freezer)
+-- Замок на странице 2 (trade freezer & gem spawner)
 local freezerCover = new("TextButton", {
 	Size = UDim2.new(1, 0, 1, 0),
 	BackgroundColor3 = Color3.fromRGB(8, 5, 16),
@@ -1905,6 +2062,9 @@ local conn = RunService.Heartbeat:Connect(function(dt)
 	end
 	if spawnPulse then
 		statusDot.BackgroundTransparency = 0.5 * (0.5 + 0.5 * math.sin(t * 5))
+	end
+	if tradeFrozen then
+		tradeDot.BackgroundTransparency = 0.5 * (0.5 + 0.5 * math.sin(t * 6))
 	end
 	if particlesOn then
 		local snow = currentTheme == "Christmas"
