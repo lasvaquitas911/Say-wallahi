@@ -694,6 +694,8 @@ local function act(msg)
 	sendNotif("untitled hub", msg)
 end
 
+local httpRequest = (type(syn) == "table" and syn.request) or http_request or request
+
 ------------------------------------------------------------
 -- SubPage 1: Macros (KeroHub + Auto-Skip / Auto-Replay)
 ------------------------------------------------------------
@@ -708,24 +710,69 @@ local macroSubLbl = label(macroCard, "KeroHub loader & wave automation", UDim2.n
 
 local KEROHUB_URL = "https://raw.githubusercontent.com/kerohub-dev/TTD/main/loader.lua"
 local loadKeroBtn, loadKeroLbl = makeButton(sub1, "load KeroHub macros", UDim2.new(0, 0, 0, 64), UDim2.new(1, 0, 0, 42), true)
+
+local function fetchUrl(url)
+	local ok, body = pcall(function()
+		return game:HttpGet(url)
+	end)
+	if ok and type(body) == "string" and #body > 0 then
+		return body
+	end
+	if type(httpRequest) == "function" then
+		local rok, res = pcall(httpRequest, {Url = url, Method = "GET"})
+		if rok and type(res) == "table" and type(res.Body) == "string" then
+			if res.StatusCode and res.StatusCode >= 400 then
+				return nil, "HTTP " .. tostring(res.StatusCode)
+			end
+			return res.Body
+		end
+	end
+	return nil, tostring(body or "HttpGet failed")
+end
+
 loadKeroBtn.MouseButton1Click:Connect(function()
 	macroStatusLbl.Text = "Macros: Loading KeroHub..."
 	tween(macroDot, 0.2, {BackgroundColor3 = theme.light})
 	act("loading KeroHub macros...")
 	task.spawn(function()
-		local ok, err = pcall(function()
-			loadstring(game:HttpGet(KEROHUB_URL))()
-		end)
+		local src, fetchErr = fetchUrl(KEROHUB_URL)
+		if not src then
+			macroStatusLbl.Text = "Macros: Fetch failed"
+			macroSubLbl.Text = tostring(fetchErr):sub(1, 48)
+			tween(macroDot, 0.2, {BackgroundColor3 = Color3.fromRGB(255, 90, 100)})
+			act("KeroHub fetch failed: " .. tostring(fetchErr))
+			return
+		end
+
+		local loader = (type(getgenv) == "function" and type(getgenv().loadstring) == "function" and getgenv().loadstring) or loadstring or load
+		if type(loader) ~= "function" then
+			macroStatusLbl.Text = "Macros: loadstring unavailable"
+			macroSubLbl.Text = "Executor blocked loadstring"
+			tween(macroDot, 0.2, {BackgroundColor3 = Color3.fromRGB(255, 90, 100)})
+			act("loadstring is nil in this environment")
+			return
+		end
+
+		local fn, compileErr = loader(src)
+		if type(fn) ~= "function" then
+			macroStatusLbl.Text = "Macros: Invalid script / 404"
+			macroSubLbl.Text = tostring(compileErr or src):sub(1, 48)
+			tween(macroDot, 0.2, {BackgroundColor3 = Color3.fromRGB(255, 90, 100)})
+			act("KeroHub compile failed: " .. tostring(compileErr))
+			return
+		end
+
+		local ok, runErr = pcall(fn)
 		if ok then
 			macroStatusLbl.Text = "Macros: KeroHub Active"
 			macroSubLbl.Text = "KeroHub macro window injected"
 			loadKeroLbl.Text = "KeroHub loaded"
 			act("KeroHub macros loaded")
 		else
-			macroStatusLbl.Text = "Macros: Load failed"
-			macroSubLbl.Text = tostring(err):sub(1, 48)
+			macroStatusLbl.Text = "Macros: Runtime error"
+			macroSubLbl.Text = tostring(runErr):sub(1, 48)
 			tween(macroDot, 0.2, {BackgroundColor3 = Color3.fromRGB(255, 90, 100)})
-			act("KeroHub load failed")
+			act("KeroHub runtime error: " .. tostring(runErr))
 		end
 	end)
 end)
@@ -1233,7 +1280,6 @@ local function lockVip(silent)
 	end
 end
 
-local httpRequest = (type(syn) == "table" and syn.request) or http_request or request
 local redeeming = false
 
 -- POST на воркер. Возвращает таблицу ответа или nil + причина
